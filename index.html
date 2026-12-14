@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Melbourne suburb high points</title>
+<meta name="claude:search" content="An interactive map of Greater Melbourne showing the highest ground in each of its 573 suburbs or 32 councils, switchable with a toggle, with streets, paths and the elevation of each peak. People pick several high points, export them as CSV, and plan a bicycle route through them with BRouter profiles such as shortest, quiet roads or safest, then export GPX or TCX. Like a topographic atlas crossed with a cycling route planner.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1e8,#151a16);--ink:light-dark(#1d241e,#e8eadf);--mute:light-dark(#5b6457,#a3ab9c);--line:light-dark(#d8d3c2,#2f382f);--card:light-dark(#fffdf6,#1d231e);--band:light-dark(#2f4a36,#22362a);--hov:light-dark(#efe9d6,#26302a);--acc:#e0521b;--font:'Barlow',system-ui,sans-serif;--disp:'Barlow Condensed','Arial Narrow',sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font);overflow-x:clip}
+h1,h2,h3{font-family:var(--disp);font-weight:700;line-height:1.05;margin:0}
+a{color:inherit}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#f1f0e4;padding:22px 0 20px}
+header h1{font-size:clamp(32px,5vw,48px)}
+header p{margin:8px 0 0;max-width:70ch;color:#cfd6c6}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:18px}
+.figs div{border-top:2px solid #6f8f6f;padding-top:8px}
+.figs b{display:block;font-family:var(--disp);font-size:clamp(24px,3.2vw,34px);line-height:1.1;color:#fff}
+.figs b em{font-style:normal;color:#ffb38f}
+.figs span{font-size:14px;color:#c4ccbb}
+@media(max-width:700px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header>
+ <div class="wrap">
+  <h1 id="h1">Melbourne's highest ground, suburb by suburb</h1>
+  <p id="lede">The top of the land in all 573 Greater Melbourne suburbs, from Geoscience Australia's 30&nbsp;m elevation model, with Vicmap streets and paths. Pick a few high points to export them or plan a bike ride through them.</p>
+  <div class="figs" id="figs"></div>
+ </div>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:min(82vh,860px);min-height:560px;border-bottom:1px solid var(--line)}
+#map{height:100%;background:light-dark(#cddee2,#1b2a2e)}
+:root[data-theme=dark] #map .terrain{filter:brightness(.62) saturate(.8)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #map .terrain{filter:brightness(.62) saturate(.8)}}
+#map canvas.streets{pointer-events:none}
+aside{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--card)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;background:none;padding:12px 8px;min-height:46px;cursor:pointer;font-weight:600;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc)}
+.pane{display:flex;flex-direction:column;flex:1;overflow:hidden}
+.pane[hidden]{display:none}
+.tools{padding:12px 16px 10px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
+.tools input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;padding:8px 12px;min-height:40px;cursor:pointer;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--band);color:#fff}
+.count{font-size:13px;color:var(--mute);margin-left:auto}
+ol{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
+#list li{display:grid;grid-template-columns:44px minmax(0,1fr);border-bottom:1px solid var(--line)}
+#list li.on{background:var(--hov)}
+.tg{border:0;background:none;cursor:pointer;font-size:20px;line-height:1;color:var(--mute);min-height:44px}
+.tg[aria-pressed=true]{color:var(--acc)}
+.go{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:9px 16px 9px 0;min-height:44px;cursor:pointer}
+.go:hover{background:var(--hov)}
+.rk{font-size:13px;color:var(--mute)}
+.nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.el{font-family:var(--disp);font-size:19px;font-weight:600}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}
+.legend,.mapbtn{background:var(--card);color:var(--ink);border-radius:8px;box-shadow:0 1px 4px #0003}
+.legend{padding:8px 10px;font-size:13px;line-height:1.5}
+.legend b{display:block;font-size:12px;color:var(--mute);font-weight:500}
+.mapbtn{border:0;padding:8px 12px;min-height:40px;cursor:pointer;font-size:14px;font-weight:600;display:block;margin-bottom:6px}
+.mapbtn[aria-pressed=true]{background:var(--acc);color:#fff}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--ink)}
+.leaflet-popup-content{font:14px/1.45 var(--font);margin:12px 14px}
+.pop h2{font-size:24px}
+.pop .big{font-family:var(--disp);font-size:30px;color:var(--acc);font-weight:700;line-height:1.1}
+.pop table{border-collapse:collapse;margin:6px 0;font-size:13px}.pop td{padding:1px 10px 1px 0;vertical-align:top}
+.pop .add{border:0;background:var(--band);color:#fff;border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer;font-size:14px;margin:4px 8px 0 0}
+.num{background:var(--acc);color:#fff;border:2px solid #fff;border-radius:50%;width:24px!important;height:24px!important;margin:-12px 0 0 -12px!important;display:grid;place-items:center;font:700 12px/1 var(--font);box-shadow:0 1px 3px #0006}
+@media(max-width:900px){.app{grid-template-columns:1fr;height:auto}#map{height:62vh;min-height:380px}aside{border-left:0;border-top:1px solid var(--line);max-height:none}ol{max-height:60vh}}
+</style>
+<section class="app">
+ <div id="map" role="region" aria-label="Map of suburb high points"></div>
+ <aside>
+  <div class="mode"><span>Show high points by</span><div class="seg" id="mode" role="group" aria-label="Show high points by"><button data-m="sub" aria-pressed="true">Suburbs</button><button data-m="lga" aria-pressed="false">Councils</button></div></div>
+  <div class="tabs" role="tablist">
+   <button role="tab" id="t-sub" aria-selected="true" aria-controls="p-sub">Suburbs</button>
+   <button role="tab" id="t-sel" aria-selected="false" aria-controls="p-sel">Selected &amp; route <span id="selN"></span></button>
+  </div>
+  <div class="pane" id="p-sub" role="tabpanel">
+   <div class="tools">
+    <input id="q" type="search" placeholder="Search a suburb" aria-label="Search suburbs" autocomplete="off">
+    <div class="row">
+     <div class="seg" role="group" aria-label="Sort">
+      <button id="s-hi" aria-pressed="true">Highest</button><button id="s-lo" aria-pressed="false">Lowest</button><button id="s-az" aria-pressed="false">A–Z</button>
+     </div>
+     <span class="count" id="count"></span>
+    </div>
+   </div>
+   <ol id="list" aria-label="Suburbs"></ol>
+  </div>
+
+<style>
+#p-sel{overflow-y:auto}
+.mode{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--hov);font-size:14px;font-weight:600}
+.pop h2 .sm{font-size:14px;color:var(--mute);font-family:var(--font);font-weight:500}
+.box{padding:14px 16px;border-bottom:1px solid var(--line)}
+.box h3{font-size:20px;margin-bottom:8px}
+.hint{font-size:14px;color:var(--mute);margin:0}
+#sel li{display:grid;grid-template-columns:28px minmax(0,1fr) auto auto auto auto;gap:4px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+#sel li:last-child{border-bottom:0}
+#sel .n{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;font-weight:700;font-size:12px}
+#sel .sm{font-size:13px;color:var(--mute);margin-left:4px}
+.ib{border:0;background:none;cursor:pointer;min-width:36px;min-height:40px;border-radius:6px;font-size:16px;color:var(--mute)}
+.ib:hover{background:var(--hov);color:var(--ink)}
+label.ck{display:flex;gap:8px;align-items:center;font-size:15px;min-height:36px}
+label.ck input{width:20px;height:20px;accent-color:var(--acc)}
+select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 14px;min-height:44px;cursor:pointer;font-size:15px;text-decoration:none;display:inline-flex;align-items:center}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.sum b{display:block;font-family:var(--disp);font-size:26px;line-height:1.1}
+.sum span{font-size:12px;color:var(--mute)}
+.msg{font-size:14px;margin:10px 0 0;padding:8px 10px;border-radius:6px;background:var(--hov)}
+.msg:empty{display:none}
+table.cmp{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+table.cmp th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;padding:4px}
+table.cmp td{padding:6px 4px;border-top:1px solid var(--line)}
+table.cmp tr.cur td{font-weight:700}
+table.cmp button{border:0;background:none;padding:0;cursor:pointer;text-decoration:underline;font-size:14px}
+.gap{font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+  <div class="pane" id="p-sel" role="tabpanel" hidden>
+   <div class="box">
+    <h3>Selected high points</h3>
+    <p class="hint" id="selHint">Tap ○ in the list, use “Add to selection” in a peak's popup, or turn on Pick mode on the map and tap peaks.</p>
+    <ol id="sel" aria-label="Selected high points"></ol>
+    <div class="btns">
+     <button class="btn" id="csv" disabled>Export CSV</button>
+     <button class="btn" id="clear" disabled>Clear</button>
+    </div>
+   </div>
+   <div class="box">
+    <h3>Bike route</h3>
+    <label for="prof" class="hint">Routing profile (BRouter)</label>
+    <select id="prof"></select>
+    <label class="ck"><input type="checkbox" id="opt" checked> Optimise visiting order (keep the first point as the start)</label>
+    <label class="ck"><input type="checkbox" id="loop"> Return to the start</label>
+    <div class="btns">
+     <button class="btn pri" id="plan" disabled>Plan route</button>
+     <button class="btn" id="cmp" disabled>Compare profiles</button>
+     <a class="btn" id="bw" href="#" target="_blank" rel="noopener" hidden>Open in BRouter-Web</a>
+    </div>
+    <p class="msg" id="msg" role="status"></p>
+    <div id="sum"></div>
+    <div id="cmpOut"></div>
+    <div class="btns">
+     <button class="btn" id="gpx" disabled>Export GPX</button>
+     <button class="btn" id="tcx" disabled>Export TCX</button>
+    </div>
+   </div>
+  </div>
+ </aside>
+</section>
+
+<style>
+.below{padding:34px 0 46px}
+.below h2{font-size:30px;margin-bottom:14px}
+.bars{display:grid;gap:6px;margin-bottom:34px}
+.bar{display:grid;grid-template-columns:110px minmax(0,1fr) 46px;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:20px;border-radius:3px}
+.bar span:last-child{text-align:right;font-weight:600}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px}
+.cols p{margin:0 0 12px;max-width:70ch}
+.src{font-size:14px;color:var(--mute)}
+@media(max-width:760px){.cols{grid-template-columns:1fr}}
+</style>
+<section class="below wrap">
+ <h2 id="barsH">How many suburbs top out at each height</h2>
+ <div class="bars" id="bars"></div>
+ <div class="cols">
+  <div>
+   <h2>How this was measured</h2>
+   <p>Each suburb's boundary was laid over Geoscience Australia's 1-second (about 30&nbsp;m) SRTM-derived elevation model. The highest cell inside the boundary is its high point, and its centre is where the marker sits. A suburb or council counts as Melbourne when at least half of it lies inside the ABS Greater Melbourne area. That gives 573 suburbs and 32 councils: the 31 metropolitan councils plus Macedon Ranges, which is 60% inside. Mitchell (43%) and Moorabool (26%) are left out. The elevation clip stops just short of Macedon Ranges' far north, which is lower country than Mount Macedon.</p>
+   <p>Heights are for the ground, not buildings, and each 30&nbsp;m cell averages its ground, so a sharp hilltop can read a few metres low. Many high points sit on private land or a fence line: the popup names the nearest street, and a planned route reports how close it passes to each point.</p>
+  </div>
+  <div>
+   <h2>Routing and data</h2>
+   <p>Routes come from <a href="https://brouter.de/brouter-web/" target="_blank" rel="noopener">BRouter</a>, a free bike router built on OpenStreetMap. It snaps each high point to the nearest road or path its profile allows. “Optimise visiting order” solves the order by straight-line distance, then BRouter routes it.</p>
+   <p class="src">Suburbs and Localities 2026, Local Government Areas 2026 and Greater Melbourne GCCSA 2026, Australian Bureau of Statistics, CC BY 4.0. Elevation: DEM SRTM 1 Second 2024, Geoscience Australia, CC BY 4.0. Streets: Vicmap Transport, State of Victoria, CC BY 4.0. Routing: BRouter, with OpenStreetMap data © OpenStreetMap contributors, ODbL.</p>
+  </div>
+ </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const BINS=[[0,'#f6efc2'],[25,'#efdc95'],[50,'#e4c16c'],[100,'#d69f4c'],[150,'#c27c39'],[250,'#a35a2f'],[500,'#7b3f2a'],[1000,'#4e2a26']];
+const col=e=>{let c=BINS[0][1];for(const [v,k] of BINS)if(e>=v)c=k;return c};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fm=n=>Math.round(n).toLocaleString('en-AU');
+const km=m=>(m/1000).toFixed(m<10000?1:0);
+const PROFILES=[['fastbike-lowtraffic','Quiet roads (fast bike, low traffic)'],['safety','Safest (prefers bike paths and quiet streets)'],['shortest','Shortest distance'],['fastbike','Fast road bike'],['trekking','Balanced (trekking bike)'],['quaelnix-gravel','Gravel']];
+$('prof').innerHTML=PROFILES.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+
+const map=L.map('map',{zoomSnap:.5,attributionControl:true}).setView([-37.82,145.05],9.5);
+map.attributionControl.setPrefix(false).addAttribution('Elevation © Geoscience Australia · Boundaries © ABS · Streets © Vicmap');
+for(const [n,z] of [['terrain',300],['streets',350]]){const p=map.createPane(n);p.style.zIndex=z;p.style.pointerEvents='none'}
+const polyR=L.canvas({padding:.2});
+const SETS={sub:{noun:'suburb',nouns:'suburbs',items:[],g:L.layerGroup()},lga:{noun:'council',nouns:'councils',items:[],g:L.layerGroup()}};
+let mode='sub';try{if(localStorage.getItem('mhp-mode')==='lga')mode='lga'}catch(e){}
+let data=[],byCode={},layers={},cur=null,sort='hi',pick=false,sel=[],route=null,routeLine=null,numLayer=L.layerGroup().addTo(map);
+try{sel=JSON.parse(localStorage.getItem('mhp-sel')||'[]')}catch(e){}
+
+/* ---------- streets: Vicmap lines drawn on one canvas ---------- */
+const ST={0:['#e8885b','#a24f2c',4,7],1:['#f4a868','#a8632f',3.6,6.5],2:['#ffd98a','#b8863b',3.2,5.8],3:['#fff3b0','#b89a45',2.8,5],4:['#ffffff','#9b9888',2.4,4.4],5:['#ffffff','#a8a596',1.7,3.6],6:['#ffffff','#b3b0a2',1.1,2.4],7:['#8a6a3f',null,1.3,2.2],8:['#8a6a3f',null,1.3,2.2],9:['#3f7a3a',null,1.2,2]};
+const merc=(lon,lat)=>{const s=Math.sin(lat*Math.PI/180);return [(lon+180)/360,.5-Math.log((1+s)/(1-s))/(4*Math.PI)]};
+function parseRoads(j){
+  const out=[];
+  for(const [c,u,ni,d] of j.lines){let x=0,y=0,p=new Float64Array(d.length),x0=1,y0=1,x1=0,y1=0;
+    for(let i=0;i<d.length;i+=2){x+=d[i];y+=d[i+1];const [mx,my]=merc(x/1e5,y/1e5);p[i]=mx;p[i+1]=my;if(mx<x0)x0=mx;if(mx>x1)x1=mx;if(my<y0)y0=my;if(my>y1)y1=my}
+    out.push({c,u,n:j.names[ni]||'',p,b:[x0,y0,x1,y1]})}
+  return out}
+const roads={major:[],cells:{}},cellIdx=new Set();
+const Streets=L.Layer.extend({
+  onAdd(m){this._c=L.DomUtil.create('canvas','streets',m.getPane('streets'));m.on('moveend resize',this.draw,this);m.on('zoomstart',()=>this._c.style.visibility='hidden');this.draw()},
+  draw(){const m=map,c=this._c,s=m.getSize(),r=window.devicePixelRatio||1;c.width=s.x*r;c.height=s.y*r;c.style.width=s.x+'px';c.style.height=s.y+'px';
+    L.DomUtil.setPosition(c,m.containerPointToLayerPoint([0,0]));c.style.visibility='visible';
+    const z=m.getZoom(),sc=256*2**z,o=m.getPixelBounds().min,ctx=c.getContext('2d');ctx.setTransform(r,0,0,r,0,0);ctx.lineCap='round';ctx.lineJoin='round';
+    if(z>=12)loadCells();
+    const vx0=o.x/sc,vy0=o.y/sc,vx1=(o.x+s.x)/sc,vy1=(o.y+s.y)/sc;
+    const vis=[];const add=a=>{for(const l of a)if(l.b[2]>=vx0&&l.b[0]<=vx1&&l.b[3]>=vy0&&l.b[1]<=vy1)vis.push(l)};
+    add(roads.major);if(z>=12)for(const k in roads.cells)add(roads.cells[k]);
+    const show=l=>l.c<=3||(l.c===4&&z>=12)||(l.c===5&&z>=13)||(l.c>=6&&z>=14);
+    const k=Math.max(.35,Math.min(1.5,(z-9)/5)),casing=z>=13;
+    const path=(l)=>{const p=l.p;ctx.moveTo(p[0]*sc-o.x,p[1]*sc-o.y);for(let i=2;i<p.length;i+=2)ctx.lineTo(p[i]*sc-o.x,p[i+1]*sc-o.y)};
+    for(const cls of [9,8,7,6,5,4,3,2,1,0]){const ls=vis.filter(l=>l.c===cls&&show(l));if(!ls.length)continue;const [f,cs,w1,w2]=ST[cls],w=(z>=15?w2:w1)*k;
+      for(const uns of [0,1]){const g=ls.filter(l=>l.u===uns);if(!g.length)continue;
+        if(cs&&casing){ctx.beginPath();g.forEach(path);ctx.strokeStyle=cs;ctx.lineWidth=w+1.6;ctx.setLineDash([]);ctx.stroke()}
+        ctx.beginPath();g.forEach(path);ctx.strokeStyle=f;ctx.lineWidth=w;ctx.setLineDash(cls>=7||(uns&&cls>=4)?[4*k+2,3*k+2]:[]);ctx.globalAlpha=cls>=7?.9:1;ctx.stroke();ctx.globalAlpha=1}}
+    ctx.setLineDash([]);
+    if(z>=15)this.labels(ctx,vis.filter(l=>l.n&&show(l)),sc,o,s)},
+  labels(ctx,ls,sc,o,s){ctx.font='600 12px Barlow, system-ui, sans-serif';ctx.textBaseline='middle';ctx.textAlign='center';
+    const boxes=[],done={};let n=0;ls.sort((a,b)=>a.c-b.c);
+    for(const l of ls){if(n>260)break;const p=l.p;let best=0,bi=-1;
+      for(let i=2;i<p.length;i+=2){const dx=(p[i]-p[i-2])*sc,dy=(p[i+1]-p[i-1])*sc,d=dx*dx+dy*dy;if(d>best){best=d;bi=i}}
+      const tw=ctx.measureText(l.n).width;if(bi<0||Math.sqrt(best)<tw+16)continue;
+      const ax=p[bi-2]*sc-o.x,ay=p[bi-1]*sc-o.y,bx=p[bi]*sc-o.x,by=p[bi+1]*sc-o.y,cx=(ax+bx)/2,cy=(ay+by)/2;
+      if(cx<0||cy<0||cx>s.x||cy>s.y)continue;
+      const key=l.n,prev=done[key];if(prev&&prev.some(q=>Math.hypot(q[0]-cx,q[1]-cy)<260))continue;
+      const h=Math.max(tw,14)/2+4,bb=[cx-h,cy-h,cx+h,cy+h];if(boxes.some(q=>q[0]<bb[2]&&q[2]>bb[0]&&q[1]<bb[3]&&q[3]>bb[1]))continue;
+      boxes.push(bb);(done[key]=done[key]||[]).push([cx,cy]);n++;
+      let a=Math.atan2(by-ay,bx-ax);if(a>Math.PI/2)a-=Math.PI;if(a<-Math.PI/2)a+=Math.PI;
+      ctx.save();ctx.translate(cx,cy);ctx.rotate(a);ctx.lineWidth=3.5;ctx.strokeStyle='rgba(255,255,255,.92)';ctx.strokeText(l.n,0,0);ctx.fillStyle=l.c===9?'#2f5e2b':'#3a3328';ctx.fillText(l.n,0,0);ctx.restore()}}
+});
+const streets=new Streets();
+const loading=new Set();
+function loadCells(){const b=map.getBounds();
+  for(let cx=Math.floor(b.getWest()*5);cx<=Math.floor(b.getEast()*5);cx++)for(let cy=Math.floor(b.getSouth()*5);cy<=Math.floor(b.getNorth()*5);cy++){
+    const k=`c${cx}_${cy}`;if(!cellIdx.has(k)||roads.cells[k]||loading.has(k))continue;loading.add(k);
+    fetch(`roads/${k}.json`).then(r=>r.json()).then(j=>{roads.cells[k]=parseRoads(j);streets.draw()}).catch(()=>{}).finally(()=>loading.delete(k))}}
+
+/* ---------- selection ---------- */
+const saveSel=()=>{try{localStorage.setItem('mhp-sel',JSON.stringify(sel))}catch(e){}};
+function toggle(code){const i=sel.indexOf(code);if(i>=0)sel.splice(i,1);else sel.push(code);clearRoute();saveSel();renderSel();render();if(cur&&cur.c===code)openPop(cur)}
+function renderSel(){
+  sel=sel.filter(c=>byCode[c]);
+  $('selN').textContent=sel.length?`(${sel.length})`:'';
+  $('sel').innerHTML=sel.map((c,i)=>{const d=byCode[c];return `<li><span class="n">${i+1}</span><span class="nm">${esc(d.n)}<span class="sm">${d.k==='lga'?'council · ':''}${fm(d.e)} m</span></span>
+   <button class="ib" data-zoom="${esc(c)}" aria-label="Show ${esc(d.n)}">⌖</button><button class="ib" data-up="${i}" aria-label="Move up" ${i?'':'disabled'}>↑</button><button class="ib" data-dn="${i}" aria-label="Move down" ${i<sel.length-1?'':'disabled'}>↓</button><button class="ib" data-rm="${esc(c)}" aria-label="Remove ${esc(d.n)}">✕</button></li>`}).join('');
+  $('selHint').hidden=sel.length>0;
+  for(const id of ['csv','clear'])$(id).disabled=!sel.length;
+  for(const id of ['plan','cmp'])$(id).disabled=sel.length<2;
+  numLayer.clearLayers();
+  sel.forEach((c,i)=>{const d=byCode[c];L.marker([d.y,d.x],{icon:L.divIcon({className:'num',html:String(i+1),iconSize:null}),keyboard:false}).on('click',()=>{cur=d;openPop(d)}).addTo(numLayer)});
+  updateBW();
+}
+$('sel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.rm)toggle(b.dataset.rm);
+  else if(b.dataset.zoom){const d=byCode[b.dataset.zoom];pickSub(d,true)}
+  else{const i=+(b.dataset.up??b.dataset.dn),j=b.dataset.up!=null?i-1:i+1;[sel[i],sel[j]]=[sel[j],sel[i]];clearRoute();saveSel();renderSel()}});
+$('clear').onclick=()=>{sel=[];clearRoute();saveSel();renderSel();render()};
+
+/* ---------- popups & list ---------- */
+function popup(d){const on=sel.includes(d.c);
+  return `<div class="pop"><h2>${esc(d.n)}${d.k==='lga'?' <span class="sm">council</span>':''}</h2><div class="big">${fm(d.e)} m</div><table>
+<tr><td>Nearest named street</td><td>${d.st?esc(d.st)+` (${fm(d.sd)} m)`:'–'}</td></tr>${d.pt?`<tr><td>Nearer path</td><td>${esc(d.pt)} (${fm(d.pd)} m)</td></tr>`:''}
+<tr><td>Lowest ground</td><td>${fm(d.lo)} m</td></tr><tr><td>Rank</td><td>${d.rank} of ${SETS[d.k].items.length} ${SETS[d.k].nouns}</td></tr><tr><td>High point</td><td>${d.y.toFixed(5)}, ${d.x.toFixed(5)}</td></tr></table>
+<button class="add" data-add="${esc(d.c)}">${on?'Remove from selection':'Add to selection'}</button><a href="https://www.openstreetmap.org/?mlat=${d.y}&mlon=${d.x}#map=17/${d.y}/${d.x}" target="_blank" rel="noopener">OpenStreetMap</a></div>`}
+function openPop(d){const l=layers[d.c];l.dot.bindPopup(popup(d),{maxWidth:280}).openPopup()}
+function pickSub(d,fly){
+  if(cur&&layers[cur.c])layers[cur.c].poly.setStyle({weight:cur.k==='lga'?1.2:.6,color:'#4a3a2a'});
+  if(d.k!==mode)setMode(d.k);
+  cur=d;const l=layers[d.c];l.poly.setStyle({weight:2.5,color:'#e0521b'});l.poly.bringToFront();l.dot.bringToFront();
+  if(fly)map.flyToBounds(l.poly.getBounds(),{maxZoom:15,duration:.6});
+  if(fly)map.once('moveend',()=>openPop(d));else openPop(d);
+  document.querySelectorAll('#list li').forEach(li=>li.classList.toggle('on',li.dataset.c===d.c));
+}
+map.on('popupopen',e=>{const b=e.popup.getElement().querySelector('[data-add]');if(b)b.onclick=ev=>{ev.preventDefault();toggle(b.dataset.add)}});
+function render(){
+  const q=$('q').value.trim().toLowerCase();
+  let rows=data.filter(d=>!q||d.n.toLowerCase().includes(q));
+  rows.sort(sort==='hi'?(a,b)=>b.e-a.e:sort==='lo'?(a,b)=>a.e-b.e:(a,b)=>a.n.localeCompare(b.n));
+  $('count').textContent=`${rows.length} ${rows.length===1?SETS[mode].noun:SETS[mode].nouns}`;
+  $('list').innerHTML=rows.map(d=>{const on=sel.includes(d.c);return `<li data-c="${esc(d.c)}" class="${cur&&cur.c===d.c?'on':''}"><button class="tg" data-t="${esc(d.c)}" aria-pressed="${on}" aria-label="${on?'Remove':'Select'} ${esc(d.n)}">${on?'●':'○'}</button><button class="go" data-c="${esc(d.c)}"><span class="rk">${d.rank}</span><span class="nm"><i class="sw" style="background:${col(d.e)}"></i>${esc(d.n)}</span><span class="el">${fm(d.e)} m</span></button></li>`}).join('');
+}
+$('list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t)toggle(b.dataset.t);else if(b.dataset.c)pickSub(byCode[b.dataset.c],true)});
+$('q').addEventListener('input',render);
+for(const k of ['hi','lo','az'])$('s-'+k).addEventListener('click',e=>{sort=k;document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b===e.currentTarget));render()});
+function tab(which){for(const [t,p] of [['t-sub','p-sub'],['t-sel','p-sel']]){const on=t===which;$(t).setAttribute('aria-selected',on);$(p).hidden=!on}}
+$('t-sub').onclick=()=>tab('t-sub');$('t-sel').onclick=()=>tab('t-sel');
+
+/* ---------- map controls ---------- */
+function controls(){
+  const lg=L.control({position:'bottomleft'});
+  lg.onAdd=()=>{const el=L.DomUtil.create('div','legend');el.innerHTML='<b>High point</b>'+BINS.map((b,i)=>`<div><i class="sw" style="background:${b[1]}"></i>${i===BINS.length-1?b[0].toLocaleString('en-AU')+' m +':b[0]+'–'+BINS[i+1][0]+' m'}</div>`).join('');return el};
+  lg.addTo(map);
+  const pc=L.control({position:'topright'});
+  pc.onAdd=()=>{const w=L.DomUtil.create('div');w.innerHTML='<button class="mapbtn" id="pickBtn" aria-pressed="false">Pick mode</button><button class="mapbtn" id="osmBtn" aria-pressed="false" hidden>OSM map</button>';L.DomEvent.disableClickPropagation(w);return w};
+  pc.addTo(map);
+  $('pickBtn').onclick=()=>{pick=!pick;$('pickBtn').setAttribute('aria-pressed',pick);$('pickBtn').textContent=pick?'Pick mode: on':'Pick mode'};
+  // OpenStreetMap tiles work outside the Claude viewer (e.g. on GitHub Pages); offer them when they load
+  const im=new Image();im.onload=()=>{const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'});
+    $('osmBtn').hidden=false;$('osmBtn').onclick=()=>{const on=!map.hasLayer(osm);on?osm.addTo(map):map.removeLayer(osm);$('osmBtn').setAttribute('aria-pressed',on)}};
+  im.src='https://tile.openstreetmap.org/9/462/321.png';
+}
+map.on('zoomend',()=>{const z=map.getZoom(),f=z<11.5?.5:z<13?.3:z<14.5?.14:.06;for(const d of data)layers[d.c].poly.setStyle({fillOpacity:mode==='lga'?f*.8:f})});
+
+/* ---------- routing ---------- */
+const hav=(a,b)=>{const R=6371e3,r=Math.PI/180,dl=(b.y-a.y)*r,dn=(b.x-a.x)*r,s=Math.sin(dl/2)**2+Math.cos(a.y*r)*Math.cos(b.y*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(s))};
+function ordered(){
+  const pts=sel.map(c=>byCode[c]),loop=$('loop').checked;
+  if(!$('opt').checked||pts.length<3)return pts;
+  const D=pts.map(a=>pts.map(b=>hav(a,b)));let t=[0],left=new Set(pts.map((_,i)=>i).slice(1));
+  while(left.size){const l=t[t.length-1];let bj=-1,bd=1e18;for(const j of left)if(D[l][j]<bd){bd=D[l][j];bj=j}t.push(bj);left.delete(bj)}
+  const cost=t=>{let s=0;for(let i=1;i<t.length;i++)s+=D[t[i-1]][t[i]];return loop?s+D[t[t.length-1]][t[0]]:s};
+  let imp=true,best=cost(t);
+  while(imp){imp=false;for(let i=1;i<t.length-1;i++)for(let k=i+1;k<t.length;k++){const n=[...t.slice(0,i),...t.slice(i,k+1).reverse(),...t.slice(k+1)],c=cost(n);if(c<best-1e-6){t=n;best=c;imp=true}}}
+  return t.map(i=>pts[i]);
+}
+const lonlats=pts=>{const p=$('loop').checked?[...pts,pts[0]]:pts;return p.map(d=>`${d.x.toFixed(6)},${d.y.toFixed(6)}`)};
+function updateBW(){const a=$('bw');if(sel.length<2){a.hidden=true;return}const pts=ordered(),c=pts[0];
+  a.href=`https://brouter.de/brouter-web/#map=12/${c.y.toFixed(4)}/${c.x.toFixed(4)}/standard&lonlats=${lonlats(pts).join(';')}&profile=${$('prof').value}`;a.hidden=false}
+for(const id of ['prof','opt','loop'])$(id).addEventListener('change',()=>{clearRoute();updateBW()});
+function clearRoute(){route=null;if(routeLine){map.removeLayer(routeLine);routeLine=null}$('sum').innerHTML='';$('cmpOut').innerHTML='';$('gpx').disabled=$('tcx').disabled=true;$('msg').textContent=''}
+async function brouter(pts,profile){
+  const u=`https://brouter.de/brouter?lonlats=${encodeURIComponent(lonlats(pts).join('|'))}&profile=${profile}&alternativeidx=0&format=geojson`;
+  const r=await fetch(u);const t=await r.text();if(!r.ok)throw new Error('BRouter: '+t.slice(0,160));
+  const f=JSON.parse(t).features[0];return {profile,pts,coords:f.geometry.coordinates,len:+f.properties['track-length'],asc:+f.properties['filtered ascend'],time:+f.properties['total-time']}}
+const blocked=()=>{$('msg').textContent='This view can’t reach the BRouter server (the Claude viewer blocks outside requests). Use “Open in BRouter-Web” to see and export the route there; on GitHub Pages or as a local file the route draws here.';$('bw').classList.add('pri')};
+function showRoute(r){
+  route=r;map.closePopup();if(routeLine)map.removeLayer(routeLine);
+  routeLine=L.polyline(r.coords.map(c=>[c[1],c[0]]),{renderer:polyR,interactive:false,color:'#1f5fbf',weight:5,opacity:.85}).addTo(map);
+  for(const k in layers)layers[k].dot.bringToFront();
+  map.fitBounds(routeLine.getBounds(),{padding:[30,30]});
+  // reorder selection to match the routed order so numbers match the ride
+  sel=r.pts.map(d=>d.c);saveSel();renderSel();
+  const gaps=r.pts.map(d=>{let m=1e9;for(const c of r.coords){const g=hav(d,{x:c[0],y:c[1]});if(g<m)m=g}return [d,m]});
+  const far=gaps.filter(g=>g[1]>75);
+  $('sum').innerHTML=`<div class="sum"><div><b>${km(r.len)} km</b><span>Distance</span></div><div><b>${fm(r.asc)} m</b><span>Climbing</span></div><div><b>${Math.floor(r.time/3600)}:${String(Math.round(r.time%3600/60)).padStart(2,'0')}</b><span>BRouter time</span></div></div>`+
+    `<p class="gap">${far.length?'Passes more than 75 m from: '+far.map(([d,m])=>`${esc(d.n)} (${fm(m)} m)`).join(', ')+'. Those high points are off-road or on private land.':'Passes within 75 m of every selected high point.'}</p>`;
+  $('gpx').disabled=$('tcx').disabled=false;$('msg').textContent='';
+}
+$('plan').onclick=async()=>{const pts=ordered();$('msg').textContent='Asking BRouter…';$('cmpOut').innerHTML='';
+  try{showRoute(await brouter(pts,$('prof').value))}catch(e){if(e instanceof TypeError)blocked();else $('msg').textContent=String(e.message||e)}};
+$('cmp').onclick=async()=>{const pts=ordered();$('msg').textContent='Routing with every profile…';
+  try{const rs=[];for(const [p] of PROFILES){try{rs.push(await brouter(pts,p))}catch(e){if(e instanceof TypeError)throw e}}
+    window.__cmp=rs;$('msg').textContent='';
+    $('cmpOut').innerHTML=`<table class="cmp"><tr><th>Profile</th><th>km</th><th>Climb</th><th>Time</th></tr>${rs.map((r,i)=>`<tr class="${route&&route.profile===r.profile?'cur':''}"><td><button data-ri="${i}">${esc(PROFILES.find(p=>p[0]===r.profile)[1].split(' (')[0])}</button></td><td>${km(r.len)}</td><td>${fm(r.asc)} m</td><td>${Math.floor(r.time/3600)}:${String(Math.round(r.time%3600/60)).padStart(2,'0')}</td></tr>`).join('')}</table>`;
+    const pref=rs.find(r=>r.profile===$('prof').value)||rs[0];if(pref)showRoute(pref)}
+  catch(e){blocked()}};
+$('cmpOut').addEventListener('click',e=>{const b=e.target.closest('[data-ri]');if(!b)return;const r=window.__cmp[+b.dataset.ri];$('prof').value=r.profile;showRoute(r);updateBW();document.querySelectorAll('table.cmp tr').forEach((tr,i)=>tr.classList.toggle('cur',i===+b.dataset.ri+1))});
+
+/* ---------- exports ---------- */
+let dl=null;
+(async()=>{try{if(window.claude&&claude.use)dl=await claude.use('downloads')}catch(e){}})();
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function zip(name,text){const d=new TextEncoder().encode(text),nb=new TextEncoder().encode(name);let c=0xFFFFFFFF;for(const b of d)c=crcT[(c^b)&255]^(c>>>8);c=(c^0xFFFFFFFF)>>>0;
+  const h=(sig,extra)=>{const a=new DataView(new ArrayBuffer(extra));a.setUint32(0,sig,true);return a};
+  const lf=h(0x04034b50,30);lf.setUint16(4,20,true);lf.setUint32(14,c,true);lf.setUint32(18,d.length,true);lf.setUint32(22,d.length,true);lf.setUint16(26,nb.length,true);
+  const cd=h(0x02014b50,46);cd.setUint16(4,20,true);cd.setUint16(6,20,true);cd.setUint32(16,c,true);cd.setUint32(20,d.length,true);cd.setUint32(24,d.length,true);cd.setUint16(28,nb.length,true);
+  const off=30+nb.length+d.length,ed=h(0x06054b50,22);ed.setUint16(8,1,true);ed.setUint16(10,1,true);ed.setUint32(12,46+nb.length,true);ed.setUint32(16,off,true);
+  return new Blob([lf,nb,d,cd,nb,ed])}
+async function save(name,text){
+  if(dl){try{const ext=name.split('.').pop();const ok=['csv','txt','json'].includes(ext);await dl.save(ok?{filename:name,data:text}:{filename:name+'.zip',data:zip(name,text)});$('msg').textContent='Saved '+name+(ok?'':' (zipped, as this viewer only saves common file types)')+'.'}catch(e){if(e&&e.code!=='declined')$('msg').textContent='Couldn’t save: '+(e.message||e.code)}return}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){$('msg').textContent='This view can’t save files.'}
+}
+const xesc=s=>String(s).replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
+$('csv').onclick=()=>{const rows=sel.map((c,i)=>{const d=byCode[c];return [i+1,d.k==='lga'?'council':'suburb',`"${d.n.replace(/"/g,'""')}"`,d.c.replace(/^L/,''),d.e,d.y,d.x,`"${(d.st||'').replace(/"/g,'""')}"`,d.sd??''].join(',')});
+  save('melbourne-high-points.csv','order,type,name,abs_code_2026,high_point_m,lat,lon,nearest_street,street_distance_m\n'+rows.join('\n'))};
+$('gpx').onclick=()=>{if(!route)return;const r=route,now=new Date().toISOString();
+  save('melbourne-high-points-route.gpx',`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Melbourne suburb high points" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>High points ride (${xesc(r.profile)})</name><time>${now}</time></metadata>\n`+
+   r.pts.map((d,i)=>`<wpt lat="${d.y}" lon="${d.x}"><ele>${d.e}</ele><name>${i+1}. ${xesc(d.n)} ${fm(d.e)} m</name><sym>Summit</sym></wpt>`).join('\n')+
+   `\n<trk><name>High points ride</name><trkseg>\n`+r.coords.map(c=>`<trkpt lat="${c[1]}" lon="${c[0]}">${c[2]!=null?`<ele>${c[2]}</ele>`:''}</trkpt>`).join('\n')+`\n</trkseg></trk>\n</gpx>\n`)};
+$('tcx').onclick=()=>{if(!route)return;const r=route,t0=Date.now(),cs=r.coords;let dist=[0];for(let i=1;i<cs.length;i++)dist.push(dist[i-1]+hav({x:cs[i-1][0],y:cs[i-1][1]},{x:cs[i][0],y:cs[i][1]}));
+  const tot=dist[dist.length-1]||1,T=i=>new Date(t0+r.time*1000*dist[i]/tot).toISOString().replace(/\.\d+Z/,'Z');
+  const pos=c=>`<Position><LatitudeDegrees>${c[1]}</LatitudeDegrees><LongitudeDegrees>${c[0]}</LongitudeDegrees></Position>`;
+  const cps=r.pts.map((d,k)=>{let bi=0,bm=1e18;cs.forEach((c,i)=>{const g=hav(d,{x:c[0],y:c[1]});if(g<bm){bm=g;bi=i}});return `<CoursePoint><Name>${xesc((k+1+' '+d.n).slice(0,10))}</Name><Time>${T(bi)}</Time>${pos(cs[bi])}<PointType>Summit</PointType><Notes>${xesc(d.n)} high point ${fm(d.e)} m</Notes></CoursePoint>`});
+  save('melbourne-high-points-route.tcx',`<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n<Courses><Course><Name>High points</Name>\n<Lap><TotalTimeSeconds>${r.time}</TotalTimeSeconds><DistanceMeters>${tot.toFixed(1)}</DistanceMeters><BeginPosition><LatitudeDegrees>${cs[0][1]}</LatitudeDegrees><LongitudeDegrees>${cs[0][0]}</LongitudeDegrees></BeginPosition><EndPosition><LatitudeDegrees>${cs[cs.length-1][1]}</LatitudeDegrees><LongitudeDegrees>${cs[cs.length-1][0]}</LongitudeDegrees></EndPosition><Intensity>Active</Intensity></Lap>\n<Track>\n`+
+   cs.map((c,i)=>`<Trackpoint><Time>${T(i)}</Time>${pos(c)}${c[2]!=null?`<AltitudeMeters>${c[2]}</AltitudeMeters>`:''}<DistanceMeters>${dist[i].toFixed(1)}</DistanceMeters></Trackpoint>`).join('\n')+`\n</Track>\n`+cps.join('\n')+`\n</Course></Courses>\n</TrainingCenterDatabase>\n`)};
+
+/* ---------- suburbs / councils ---------- */
+function build(k,items){const S=SETS[k];S.items=items;
+  items.sort((a,b)=>b.e-a.e).forEach((d,i)=>{d.rank=i+1;d.k=k;byCode[d.c]=d});
+  for(const d of items){
+    const poly=L.polygon(d.r.map(r=>r.map(([x,y])=>[y,x])),{renderer:polyR,weight:k==='lga'?1.2:.6,color:'#4a3a2a',opacity:.7,fillColor:col(d.e),fillOpacity:.5}).addTo(S.g);
+    poly.on('click',()=>{if(pick)toggle(d.c);else pickSub(d,false)});
+    poly.bindTooltip(`${esc(d.n)} · ${fm(d.e)} m`,{sticky:true,direction:'top',opacity:.95});
+    layers[d.c]={poly}}
+  for(const d of items){
+    const dot=L.circleMarker([d.y,d.x],{renderer:polyR,radius:k==='lga'?6:4.5,weight:1.5,color:'#fff',fillColor:'#e0521b',fillOpacity:1}).addTo(S.g);
+    dot.on('click',()=>{if(pick)toggle(d.c);else pickSub(d,false)});
+    layers[d.c].dot=dot}}
+function setMode(k,first){
+  mode=k;try{localStorage.setItem('mhp-mode',k)}catch(e){}
+  const S=SETS[k],O=SETS[k==='sub'?'lga':'sub'];map.removeLayer(O.g);S.g.addTo(map);map.closePopup();
+  if(cur&&layers[cur.c])layers[cur.c].poly.setStyle({weight:cur.k==='lga'?1.2:.6,color:'#4a3a2a'});cur=null;
+  data=S.items;map.fire('zoomend');
+  document.querySelectorAll('#mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===k));
+  $('t-sub').textContent=k==='sub'?'Suburbs':'Councils';$('q').placeholder=`Search ${S.nouns}`;$('q').setAttribute('aria-label',`Search ${S.nouns}`);$('q').value='';
+  $('h1').textContent=`Melbourne's highest ground, ${S.noun} by ${S.noun}`;
+  $('lede').textContent=k==='sub'?`The top of the land in all ${data.length} Greater Melbourne suburbs, from Geoscience Australia's 30 m elevation model, with Vicmap streets and paths. Pick a few high points to export them or plan a bike ride through them.`:`The top of the land in each of the ${data.length} councils that make up Greater Melbourne, from Geoscience Australia's 30 m elevation model, with Vicmap streets and paths. Pick a few high points to export them or plan a bike ride through them.`;
+  $('barsH').textContent=`How many ${S.nouns} top out at each height`;
+  const by=n=>data.find(d=>d.n===n),hi=data[0],lo=data[data.length-1],cbd=by('Melbourne'),med=data[Math.floor(data.length/2)];
+  $('figs').innerHTML=[[`<em>${fm(hi.e)} m</em>`,`Highest: ${esc(hi.n)}`],[`${fm(lo.e)} m`,`Lowest high point: ${esc(lo.n)}`],[`${fm(med.e)} m`,`Median ${S.noun}'s high point`],[`${cbd?fm(cbd.e):'–'} m`,k==='sub'?`Melbourne CBD's high point`:`City of Melbourne's high point`]].map(([b,t])=>`<div><b>${b}</b><span>${t}</span></div>`).join('');
+  const counts=BINS.map((b,i)=>data.filter(d=>d.e>=b[0]&&(i===BINS.length-1||d.e<BINS[i+1][0])).length),mx=Math.max(...counts);
+  $('bars').innerHTML=BINS.map((b,i)=>`<div class="bar"><span>${i===BINS.length-1?b[0].toLocaleString('en-AU')+' m +':b[0]+'–'+BINS[i+1][0]+' m'}</span><i style="width:${counts[i]/mx*100}%;background:${b[1]}"></i><span>${counts[i]}</span></div>`).join('');
+  render();
+}
+document.querySelectorAll('#mode button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.m!==mode)setMode(b.dataset.m)}));
+
+/* ---------- boot ---------- */
+async function boot(){
+  try{const [t,j]=await Promise.all([fetch('terrain.json').then(r=>r.json()),fetch('terrain.jpg').then(r=>r.blob())]);
+    L.imageOverlay(URL.createObjectURL(j),t.bounds,{pane:'terrain',className:'terrain',interactive:false}).addTo(map)}catch(e){}
+  const [su,co]=await Promise.all(['suburbs.json','councils.json'].map(f=>fetch(f).then(r=>r.json())));
+  build('sub',su);build('lga',co);
+  map.fitBounds(L.featureGroup(SETS.sub.items.map(d=>layers[d.c].poly)).getBounds(),{padding:[10,10]});
+  controls();setMode(mode,true);
+  renderSel();
+  try{const [idx,maj]=await Promise.all([fetch('roads/index.json').then(r=>r.json()),fetch('roads/major.json').then(r=>r.json())]);
+    idx.forEach(([x,y])=>cellIdx.add(`c${x}_${y}`));roads.major=parseRoads(maj);streets.addTo(map)}catch(e){}
+}
+boot();
+}
+</script>
+</body>
+</html>
